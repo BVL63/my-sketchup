@@ -31,7 +31,7 @@ module BVLKonstruktor
     raise 'Слишком много деталей (максимум 1000)' if pairs.length > 1000
     outside=model.entities.to_a.select { |e| group_like?(e) && !helper_entity?(e) && !roots.include?(e) }
     title=whole ? 'Вся модель' : 'Выделенные сборки'
-    summary="#{title}\nГрупп и компонентов верхнего уровня: #{roots.length}\nНайдено деталей: #{pairs.length}\nВспомогательных объектов верхнего уровня исключено: #{helpers.length}"
+    summary="#{title}\nГрупп и компонентов верхнего уровня: #{roots.length}\nНайдено деталей: #{pairs.count { |p| part_record?(p[1]) }}\nКрепёж: #{pairs.count { |p| p[1]['category']=='fastener' }}\nФурнитура: #{pairs.count { |p| p[1]['category']=='hardware' }}\nВспомогательных объектов верхнего уровня исключено: #{helpers.length}"
     unless whole
       summary+="\nВНИМАНИЕ: вне выделения ещё #{outside.length} групп/компонентов." unless outside.empty?
     end
@@ -45,7 +45,7 @@ module BVLKonstruktor
   def self.diagnose_scope
     name,pairs,summary,roots=scan_scope
     lines=["MySketchUp #{UPDATE_VERSION} — Проверка деталей",summary]
-    pairs.each { |node,p| lines << (p['name'].to_s+' — '+p['size'].sort.reverse.join(' × ')+' мм') }
+    pairs.each { |node,p| lines << (p['name'].to_s+' — '+(part_record?(p) ? p['size'].sort.reverse.join(' × ')+' мм' : p['category']+' '+p['type_size'].to_s)) }
     file=UI.savepanel('Сохранить отчёт','','MySketchUp_parts.txt')
     return unless file
     file+='.txt' unless file.downcase.end_with?('.txt')

@@ -28,11 +28,7 @@ module BVLKonstruktor
     node.set_attribute('Konstruktor','object_code',values[3].to_s.strip[0,120])
     model.commit_operation
     started=false
-    if key!='part'
-      UI.messagebox('Свойства сохранены. Экспорт крепежа и фурнитуры пока не реализован; экспорт такой модели будет остановлен, чтобы не потерять данные.')
-    else
-      UI.messagebox('Свойства сохранены.')
-    end
+    UI.messagebox('Свойства сохранены.')
   rescue StandardError=>e
     model.abort_operation if started
     UI.messagebox(e.message)

@@ -7,7 +7,8 @@ module BVLKonstruktor
   def self.geometry_parts(node, transform, entities)
     faces = entities.grep(Sketchup::Face)
     edges = entities.grep(Sketchup::Edge)
-    label = node.name.to_s
+    label = node.get_attribute('Konstruktor','object_name','').to_s.strip
+    label = node.name.to_s if label.empty?
     label = 'ID ' + node.entityID.to_s if label.empty?
     raise "Неподдерживаемые объекты: #{label}" unless faces.length + edges.length == entities.length
     raise "Отсутствует геометрия: #{label}" if edges.empty? || faces.empty?
@@ -102,7 +103,10 @@ module BVLKonstruktor
   def self.collect_parts(node,transform,pairs,depth=0)
     raise 'Слишком глубокая вложенность' if depth > 64
     return if dimension_group?(node)
-    raise "ID #{node.entityID}: крепёж или фурнитура; экспорт этой категории пока не поддерживается" unless object_category(node)=='part'
+    if object_category(node)!='part'
+      pairs << [node,accessory_record(node,transform)]
+      return
+    end
     es=contents(node).to_a.reject { |e| helper_entity?(e) }
     nested=es.select { |e| group_like?(e) }
     raw=es.reject { |e| group_like?(e) }

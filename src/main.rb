@@ -15,6 +15,7 @@ module BVLKonstruktor
       raise 'Файл больше 2 МБ' if File.size(path) > 2*1024*1024
       data = JSON.parse(File.read(path, :encoding => 'UTF-8').sub(/\A\uFEFF/, ''))
       raise 'Неверный формат модели' unless data.is_a?(Hash) && ['konstruktor-1','konstruktor-2'].include?(data['format']) && data['units'] == 'mm' && data['parts'].is_a?(Array) && data['parts'].length.between?(1,1000)
+      raise 'Файл содержит крепёж или фурнитуру. Импорт их геометрии пока не поддерживается; модель не изменена.' if data['accessories'].is_a?(Array) && !data['accessories'].empty?
       parts = data['parts'].map do |p|
         raise 'Неверная деталь' unless p.is_a?(Hash)
         color = p['color']
@@ -89,7 +90,13 @@ module BVLKonstruktor
     begin
       name, parts, summary = export_scope
       return unless UI.messagebox(summary + "\n\nСохранить JSON?", MB_YESNO) == IDYES
+      accessories=parts.reject { |p| part_record?(p) }
+      parts=parts.select { |p| part_record?(p) }
       data = {'format'=>'konstruktor-2','units'=>'mm','name'=>name[0,120],'parts'=>parts}
+      unless accessories.empty?
+        data['format']='konstruktor-3'
+        data['accessories']=accessories
+      end
       payload = JSON.pretty_generate(data)
       raise 'Файл больше 2 МБ' if payload.bytesize > 2*1024*1024
       path = UI.savepanel('Сохранить модель JSON', '', 'model.json')
@@ -99,7 +106,7 @@ module BVLKonstruktor
         return unless UI.messagebox('Файл уже существует. Заменить?', MB_YESNO) == IDYES
       end
       File.open(path, 'wb') { |f| f.write(payload) }
-      UI.messagebox("Экспортировано деталей: #{parts.length}")
+      UI.messagebox("Экспортировано деталей: #{parts.length}; комплектующих: #{accessories.length}")
     rescue StandardError => e
       UI.messagebox("Ошибка экспорта: #{e.message}")
     end
@@ -207,7 +214,13 @@ module BVLKonstruktor
   end
   def self.specification
     scope_name, pairs, scope_summary, roots = scan_scope
-    parts = pairs.map { |pair| pair[1] }
+    all_items=pairs.map { |pair| pair[1] }
+    accessories=all_items.reject { |p| part_record?(p) }
+    parts=all_items.select { |p| part_record?(p) }
+    fasteners=accessories.count { |p| p['category']=='fastener' }
+    hardware=accessories.count { |p| p['category']=='hardware' }
+    fastener_html=accessory_html(accessories,'fastener')
+    hardware_html=accessory_html(accessories,'hardware')
     rows = report_rows(parts)
     groups = parts.group_by { |p| report_key(p) }.values
     ordered = rows.each_index.sort_by { |i| r=rows[i]; [r[3],-r[1],-r[2],r[0].to_s,i] }
@@ -233,11 +246,12 @@ module BVLKonstruktor
 *{box-sizing:border-box}body{font:13px Arial,sans-serif;color:#263541;margin:0;background:#fff}header{padding:12px 14px;border-bottom:1px solid #dce2e6;display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:16px;margin:0;overflow-wrap:anywhere}header span{color:#5d6b75;white-space:nowrap}.body{padding:10px 14px 58px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 8px;border-bottom:1px solid #dce2e6;text-align:right}th{background:#edf2f5;font-weight:600}td:nth-child(2),th:nth-child(2),td:last-child,th:last-child{text-align:left;overflow-wrap:anywhere}tr:nth-child(even){background:#f8fafb}tbody tr:hover{background:#e9f1f5}summary{display:flex;justify-content:space-between;padding-top:10px;color:#596775}strong{color:#263541}footer{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:9px 14px;background:#f7f9fa;border-top:1px solid #dce2e6}button{font:inherit;border:1px solid #b9c5cd;border-radius:3px;background:white;color:#263541;padding:6px 12px;cursor:pointer}button:hover{background:#e5edf2}.close{margin-left:auto}@media print{footer{display:none}.body{padding-bottom:0}header{padding-top:0}}
 tbody tr{cursor:pointer}tbody tr.selected{background:#cce4f7}th{cursor:pointer;white-space:nowrap}th.sorted:after{content:attr(data-arrow);padding-left:4px}.area{padding-top:8px;color:#596775}.detail{padding:10px;background:#f2f6f8;border:1px solid #dce2e6;margin-top:8px}.detail[hidden]{display:none}
 html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column}header{flex:0 0 auto;padding:8px 12px;gap:8px;flex-wrap:wrap}h1{font-size:14px}header span{font-size:12px;white-space:normal}.body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0 12px}.scope{flex:none;padding:5px 0;color:#596775;font-size:12px}.warning{color:#875311}.table-scroll{flex:1 1 auto;min-height:0;overflow:auto;border:1px solid #dce2e6}table{border-collapse:separate;border-spacing:0}thead th{position:sticky;top:0;z-index:2;background:#edf2f5}th,td{padding:5px 6px}summary{flex:none;padding:6px 0}.area{flex:none;padding:0 0 6px}.area details{font-size:12px}.area details summary{display:block;cursor:pointer;padding:2px 0}.area-breakdown{max-height:60px;overflow:auto}.detail{flex:none;padding:5px;margin:0 0 5px;max-height:40px;overflow:auto}footer{position:static;flex:none;padding:6px 12px}button{padding:5px 10px}@media print{html,body{height:auto;overflow:visible;display:block}.body{display:block}.table-scroll{overflow:visible;border:0}thead{display:table-header-group}thead th{position:static}.area-breakdown{max-height:none;overflow:visible}footer{display:none!important}}
-.totals{display:flex;flex:0 0 auto;align-items:center;gap:6px;padding:5px 0;color:#596775}.total-area{margin-left:auto}#area-toggle{padding:1px 7px;line-height:18px}.area-breakdown{flex:0 0 auto;max-height:60px;overflow:auto;padding:3px 0;color:#596775;font-size:12px}.area-breakdown[hidden]{display:none}@media print{#area-toggle{display:none}.area-breakdown{max-height:none;overflow:visible}}table{table-layout:fixed;min-width:475px}th,td{padding:4px 5px}td:nth-child(1),td:nth-child(3),td:nth-child(4),td:nth-child(5),td:nth-child(6){text-align:right;white-space:nowrap}td:last-child,td:nth-child(2){white-space:normal;word-wrap:break-word}thead th{font-size:12px}</style></head><body><header><h1>#{html_escape(scope_name.empty? ? 'Спецификация' : scope_name)}</h1></header><div class="body"><div class="scope">#{html_escape(scope_label)} · размеры в мм <span class="warning">#{html_escape(scope_warning)}</span></div><div class="table-scroll"><table><colgroup><col style="width:32px"><col style="width:105px"><col style="width:64px"><col style="width:64px"><col style="width:54px"><col style="width:44px"><col></colgroup><thead><tr><th>№</th><th>Деталь</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол.</th><th>Материал</th></tr></thead><tbody>#{body}</tbody></table></div><div class="totals"><span>Всего: <strong>#{parts.length} шт.</strong></span><span class="total-area">Площадь: <strong>#{total_area} м²</strong></span><button type="button" id="area-toggle" aria-label="Площадь по материалам и толщине" aria-expanded="false" title="По материалам и толщине">▾</button></div><div id="area-breakdown" class="area-breakdown" hidden>#{area_html}</div><div id="detail" class="detail" hidden></div></div><footer><button onclick="sketchup.export_csv()">Экспорт CSV</button><button onclick="window.print()">Печать</button><button class="close" onclick="sketchup.close_report()">Закрыть</button></footer><script>
+.totals{display:flex;flex:0 0 auto;align-items:center;gap:6px;padding:5px 0;color:#596775}.total-area{margin-left:auto}#area-toggle{padding:1px 7px;line-height:18px}.area-breakdown{flex:0 0 auto;max-height:60px;overflow:auto;padding:3px 0;color:#596775;font-size:12px}.area-breakdown[hidden]{display:none}@media print{#area-toggle{display:none}.area-breakdown{max-height:none;overflow:visible}}table{table-layout:fixed;min-width:475px}th,td{padding:4px 5px}td:nth-child(1),td:nth-child(3),td:nth-child(4),td:nth-child(5),td:nth-child(6){text-align:right;white-space:nowrap}td:last-child,td:nth-child(2){white-space:normal;word-wrap:break-word}thead th{font-size:12px}.tabs{display:flex;flex:none;gap:3px;padding:0 0 4px}.tabs button{padding:4px 8px}.tabs button.on{background:#dce8f2;font-weight:bold}.panel[hidden],.totals[hidden]{display:none}.accessory td:nth-child(3),.accessory td:nth-child(4){text-align:left;white-space:normal;word-wrap:break-word}.accessory td:last-child{text-align:right}@media print{.tabs{display:none}.panel[hidden]{display:block!important}.panel{margin-bottom:12px}}</style></head><body><header><h1>#{html_escape(scope_name.empty? ? 'Спецификация' : scope_name)}</h1></header><div class="body"><div class="scope">#{html_escape(scope_label)} · размеры в мм <span class="warning">#{html_escape(scope_warning)}</span></div><div class="tabs"><button class="on" data-tab="parts">Детали (#{parts.length})</button><button data-tab="fastener">Крепёж (#{fasteners})</button><button data-tab="hardware">Фурнитура (#{hardware})</button></div><div class="table-scroll"><div class="panel" id="parts-panel"><table><colgroup><col style="width:32px"><col style="width:105px"><col style="width:64px"><col style="width:64px"><col style="width:54px"><col style="width:44px"><col></colgroup><thead><tr><th>№</th><th>Деталь</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол.</th><th>Материал</th></tr></thead><tbody>#{body}</tbody></table></div><div class="panel" id="fastener-panel" hidden>#{fastener_html}</div><div class="panel" id="hardware-panel" hidden>#{hardware_html}</div></div><div class="totals" id="parts-totals"><span>Всего: <strong>#{parts.length} шт.</strong></span><span class="total-area">Площадь: <strong>#{total_area} м²</strong></span><button type="button" id="area-toggle" aria-label="Площадь по материалам и толщине" aria-expanded="false" title="По материалам и толщине">▾</button></div><div id="area-breakdown" class="area-breakdown" hidden>#{area_html}</div><div class="totals" id="accessory-totals" hidden></div><div id="detail" class="detail" hidden></div></div><footer><button onclick="sketchup.export_csv()">Экспорт CSV</button><button onclick="window.print()">Печать</button><button class="close" onclick="sketchup.close_report()">Закрыть</button></footer><script>
 (function(){
-var table=document.querySelector('table'), body=table.tBodies[0], selected=null, col=-1, dir=1;
+var table=document.querySelector('#parts-panel table'), body=table.tBodies[0], selected=null, col=-1, dir=1;
 var headers=table.tHead.rows[0].cells;
 var toggle=document.getElementById("area-toggle"), breakdown=document.getElementById("area-breakdown");toggle.onclick=function(){breakdown.hidden=!breakdown.hidden;toggle.setAttribute("aria-expanded",String(!breakdown.hidden));toggle.textContent=breakdown.hidden?"▾":"▴";};
+var counts={fastener:#{fasteners},hardware:#{hardware}};Array.prototype.forEach.call(document.querySelectorAll(".tabs button"),function(b){b.onclick=function(){var t=b.getAttribute("data-tab");Array.prototype.forEach.call(document.querySelectorAll(".tabs button"),function(x){x.classList.toggle("on",x===b);});Array.prototype.forEach.call(document.querySelectorAll(".panel"),function(p){p.hidden=p.id!==t+"-panel";});document.getElementById("parts-totals").hidden=t!=="parts";var a=document.getElementById("accessory-totals");a.hidden=t==="parts";a.textContent=t==="parts"?"":"Всего: "+counts[t]+" шт.";breakdown.hidden=true;toggle.textContent="▾";toggle.setAttribute("aria-expanded","false");document.getElementById("detail").hidden=true;sketchup.clear_highlight();};});
 function select(r){if(selected)selected.classList.remove('selected');selected=r;r.classList.add('selected');sketchup.highlight_part(Number(r.getAttribute('data-index')));}
 Array.prototype.forEach.call(body.rows,function(r){r.onclick=function(){select(r);};r.ondblclick=function(){select(r);var d=document.getElementById('detail');d.hidden=false;d.textContent=r.cells[1].textContent+' — '+r.cells[2].textContent+' × '+r.cells[3].textContent+' × '+r.cells[4].textContent+' мм; количество: '+r.cells[5].textContent+'; материал: '+r.cells[6].textContent;};});
 Array.prototype.forEach.call(headers,function(h,i){h.onclick=function(){dir=col===i?-dir:1;col=i;Array.prototype.forEach.call(headers,function(x){x.classList.remove('sorted');});h.classList.add('sorted');h.setAttribute('data-arrow',dir===1?'↑':'↓');var a=Array.prototype.slice.call(body.rows);a.sort(function(x,y){var u=x.cells[i].textContent,v=y.cells[i].textContent;return dir*((i===1||i===6)?u.localeCompare(v,'ru'):Number(u.replace(',','.'))-Number(v.replace(',','.')));});a.forEach(function(r){body.appendChild(r);});};});
@@ -248,9 +262,10 @@ Array.prototype.forEach.call(headers,function(h,i){h.onclick=function(){dir=col=
     dialog = UI::HtmlDialog.new(:dialog_title=>'MySketchUp — Спецификация', :preferences_key=>'BVL.MySketchUp.Specification', :scrollable=>false, :resizable=>true, :width=>760, :height=>[[220+rows.length*28,340].max,640].min, :min_width=>560, :min_height=>300, :style=>UI::HtmlDialog::STYLE_DIALOG)
     @spec_dialog = dialog
     dialog.set_html(html)
-    dialog.add_action_callback('export_csv') { |ctx| csv_export_rows(rows) }
+    dialog.add_action_callback('export_csv') { |ctx| csv_export_rows(rows,accessories) }
     model = Sketchup.active_model
     tool = ReportHighlightTool.new
+    dialog.add_action_callback('clear_highlight') { |ctx| tool.parts=[]; model.active_view.invalidate }
     dialog.add_action_callback('highlight_part') do |ctx, index|
       if Sketchup.active_model == model && roots.all? { |r| r.valid? } && index.is_a?(Numeric) && index.to_i.between?(0,groups.length-1)
         tool.parts = groups[index.to_i]
@@ -271,16 +286,21 @@ Array.prototype.forEach.call(headers,function(h,i){h.onclick=function(){dir=col=
   def self.csv_export
     name,pairs,summary,roots=scan_scope
     return unless UI.messagebox(summary+"\n\nСохранить CSV?",MB_YESNO)==IDYES
-    csv_export_rows(report_rows(pairs.map { |pair| pair[1] }))
+    items=pairs.map { |pair| pair[1] }
+    csv_export_rows(report_rows(items.select { |p| part_record?(p) }),items.reject { |p| part_record?(p) })
   rescue StandardError => e
     UI.messagebox(e.message)
   end
-  def self.csv_export_rows(report)
+  def self.csv_export_rows(report,accessories=[])
     path = UI.savepanel('Сохранить спецификацию', '', 'parts.csv')
     return unless path
     path += '.csv' unless path.downcase.end_with?('.csv')
     return if File.exist?(path) && UI.messagebox('Заменить файл?', MB_YESNO) != IDYES
     rows = [['Деталь','Длина, мм','Ширина, мм','Толщина, мм','Количество','Материал']] + report
+    unless accessories.empty?
+      rows += [['Категория','Наименование','Типоразмер','Артикул','Количество']]
+      rows += accessory_rows(accessories).map { |r| [r[0]=='fastener' ? 'Крепёж' : 'Фурнитура']+r[1,4] }
+    end
     content = rows.map { |row| row.map { |v| t = v.is_a?(Numeric) ? v.to_s.sub('.', ',') : v.to_s; t = "'" + t if t =~ /\A\s*[=+@-]/ && !v.is_a?(Numeric); '"' + t.gsub('"','""') + '"' }.join(';') }.join("\r\n")
     File.open(path,'wb') { |f| f.write("\uFEFF" + content + "\r\n") }
     UI.messagebox('Спецификация сохранена')
@@ -290,7 +310,8 @@ Array.prototype.forEach.call(headers,function(h,i){h.onclick=function(){dir=col=
   def self.material
     name,pairs,summary,roots=scan_scope
     return unless UI.messagebox(summary+"\n\nНазначить материалы? Общая геометрия получает один материал на группу.",MB_YESNO)==IDYES
-    groups=pairs.map { |pair| pair[0] }.uniq { |g| g.entityID }
+    groups=pairs.select { |pair| part_record?(pair[1]) }.map { |pair| pair[0] }.uniq { |g| g.entityID }
+    raise 'Нет мебельных деталей' if groups.empty?
     values = groups.map { |g| g.get_attribute('Konstruktor','material','') }
     labels = groups.each_with_index.map { |g,i| "#{i+1}. #{g.name} ID #{g.entityID} (деталей: #{pairs.count { |p| p[0].entityID==g.entityID }})" }
     result = UI.inputbox(labels, values, 'Материалы деталей')
@@ -335,6 +356,7 @@ Array.prototype.forEach.call(headers,function(h,i){h.onclick=function(){dir=col=
   require File.join(File.dirname(__FILE__), 'restart.rb')
   require File.join(File.dirname(__FILE__), 'export_scope.rb')
   require File.join(File.dirname(__FILE__), 'object_properties.rb')
+  require File.join(File.dirname(__FILE__), 'accessories.rb')
   unless file_loaded?(__FILE__)
     menu = UI.menu('Plugins').add_submenu('MySketchUp')
     toolbar = UI::Toolbar.new("MySketchUp v#{UPDATE_VERSION}")
