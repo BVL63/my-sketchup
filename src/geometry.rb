@@ -102,6 +102,7 @@ module BVLKonstruktor
   def self.collect_parts(node,transform,pairs,depth=0)
     raise 'Слишком глубокая вложенность' if depth > 64
     return if dimension_group?(node)
+    raise "ID #{node.entityID}: крепёж или фурнитура; экспорт этой категории пока не поддерживается" unless object_category(node)=='part'
     es=contents(node).to_a.reject { |e| helper_entity?(e) }
     nested=es.select { |e| group_like?(e) }
     raw=es.reject { |e| group_like?(e) }
