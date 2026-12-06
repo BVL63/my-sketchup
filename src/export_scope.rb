@@ -1,6 +1,6 @@
 # encoding: UTF-8
 module BVLKonstruktor
-  def self.export_scope
+  def self.scan_scope
     model=Sketchup.active_model
     raise 'Выйдите из режима редактирования группы' if model.active_path
     selected=model.selection.to_a
@@ -27,7 +27,7 @@ module BVLKonstruktor
         errors << "ID #{root.entityID} #{root.name}: #{e.message}"
       end
     end
-    raise "Экспорт отменён. Не все сборки распознаны:\n"+errors.join("\n") unless errors.empty?
+    raise "Не все сборки распознаны:\n"+errors.join("\n") unless errors.empty?
     raise 'Слишком много деталей (максимум 1000)' if pairs.length > 1000
     outside=model.entities.to_a.select { |e| group_like?(e) && !helper_entity?(e) && !roots.include?(e) }
     title=whole ? 'Вся модель' : 'Выделенные сборки'
@@ -36,6 +36,23 @@ module BVLKonstruktor
       summary+="\nВНИМАНИЕ: вне выделения ещё #{outside.length} групп/компонентов." unless outside.empty?
     end
     name=roots.length==1 ? roots.first.name.to_s : File.basename(model.path.to_s,'.skp')
+    [name,pairs,summary,roots]
+  end
+  def self.export_scope
+    name,pairs,summary,roots=scan_scope
     [name,pairs.map { |pair| pair[1] },summary]
+  end
+  def self.diagnose_scope
+    name,pairs,summary,roots=scan_scope
+    lines=["MySketchUp #{UPDATE_VERSION} — Проверка деталей",summary]
+    pairs.each { |node,p| lines << (p['name'].to_s+' — '+p['size'].sort.reverse.join(' × ')+' мм') }
+    file=UI.savepanel('Сохранить отчёт','','MySketchUp_parts.txt')
+    return unless file
+    file+='.txt' unless file.downcase.end_with?('.txt')
+    return if File.exist?(file) && UI.messagebox('Заменить отчёт?',MB_YESNO)!=IDYES
+    File.open(file,'wb') { |io| io.write("\uFEFF"+lines.join("\n")) }
+    UI.messagebox(summary)
+  rescue StandardError=>e
+    UI.messagebox(e.message)
   end
 end
